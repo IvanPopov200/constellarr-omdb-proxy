@@ -1,0 +1,55 @@
+name: Build proxy image
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t proxy:test .
+      - name: Test the packaged proxy
+        run: |
+          docker run --rm -v "$PWD/test_proxy.py:/app/test_proxy.py:ro" proxy:test python -B -m unittest -v
+          docker run -d --name smoke -p 127.0.0.1:18080:8080 -e OMDB_API_KEY=ci-placeholder proxy:test
+          curl --retry 10 --retry-all-errors --retry-delay 1 -sS -o response -w '%{http_code}' http://127.0.0.1:18080/unknown | grep -qx 404
+          jq -e '.Response == "False"' response
+      - name: Package tagged image
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          image="constellarr-omdb-proxy:$GITHUB_REF_NAME"
+          docker tag proxy:test "$image"
+          docker save "$image" | gzip -1 > constellarr-omdb-proxy-linux-amd64.tar.gz
+          sha256sum constellarr-omdb-proxy-linux-amd64.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: proxy-image
+          path: |
+            constellarr-omdb-proxy-linux-amd64.tar.gz
+            SHA256SUMS
+          compression-level: 0
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: proxy-image
+      - name: Publish image and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}" constellarr-omdb-proxy-linux-amd64.tar.gz SHA256SUMS
