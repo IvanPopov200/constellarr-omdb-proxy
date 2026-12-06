@@ -5,4 +5,4 @@ COPY proxy.py .
 USER 65532:65532
 VOLUME /data
 EXPOSE 8080
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "8", "proxy:application"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "32", "proxy:application"]
