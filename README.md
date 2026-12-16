@@ -41,6 +41,20 @@ authorization headers, query strings or request bodies in access logs. Set
 a hard spend limit with the AI provider and verify its data policy and the
 metadata providers' terms before offering access.
 
+### Cloudflare Workers AI
+
+Set `CLOUD_AI_URL` to `https://api.cloudflare.com/client/v4/accounts/<account_id>/ai/v1`
+and `CLOUD_AI_MODEL` to `@cf/google/gemma-4-26b-a4b-it`. Use a dedicated
+Workers AI Read token for `CLOUD_AI_KEY`. Restrict it to the server's outbound
+address when stable. This model uses a JSON schema for each task and disables
+thinking so short diagnoses fit the output limit.
+
+Set daily and per-installation limits before enabling traffic. On existing
+databases, change both in the operator dashboard. The limits count requests.
+Cloudflare measures usage in Neurons, so check the account's
+[Workers AI allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+and any other workloads sharing it.
+
 ## Operator dashboard
 
 Open `/admin/` and enter the admin token. It stays in the page's memory.
