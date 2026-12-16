@@ -62,8 +62,9 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS ai_usage (day INTEGER PRIMARY KEY, used INTEGER);
         CREATE TABLE IF NOT EXISTS limits (id INTEGER PRIMARY KEY, daily INTEGER, per_install INTEGER);
     """)
+    daily = os.getenv("CLOUD_AI_DAILY", "1000").strip().lower()
     db.execute("INSERT OR IGNORE INTO limits VALUES(1,?,?)",
-               (int(os.getenv("CLOUD_AI_DAILY", "1000")), int(os.getenv("CLOUD_AI_PER_INSTALL", "20"))))
+               (None if daily == "unlimited" else int(daily), int(os.getenv("CLOUD_AI_PER_INSTALL", "20"))))
 
 
 @contextmanager
@@ -206,7 +207,8 @@ def admin(env, method, path, authorized, now, providers):
     data = read_json(env)
     with transaction() as db:
         if path == "limits":
-            require(data.keys() == {"aiDaily", "aiPerInstall"} and all(number(v, 1000000) for v in data.values()))
+            require(data.keys() == {"aiDaily", "aiPerInstall"} and number(data["aiPerInstall"], 1000000)
+                    and (data["aiDaily"] is None or number(data["aiDaily"], 1000000)))
             db.execute("UPDATE limits SET daily=?, per_install=?", (data["aiDaily"], data["aiPerInstall"]))
         else:
             require(data.keys() == {"id"} and matches("[a-f0-9]{16}", data["id"]))
@@ -226,7 +228,8 @@ def generate(service, uid, day, data, once):
                     return dict(cached), True
             db.execute("INSERT OR IGNORE INTO ai_usage VALUES (?,0)", (day,))
             require(db.execute("""
-                UPDATE ai_usage SET used=used+1 WHERE day=? AND used<(SELECT daily FROM limits)
+                UPDATE ai_usage SET used=used+1 WHERE day=?
+                  AND EXISTS (SELECT 1 FROM limits WHERE daily IS NULL OR ai_usage.used < daily)
             """, (day,)).rowcount, 429)
             require(db.execute("""
                 UPDATE activity SET ai=ai+1 WHERE installation=? AND day=? AND ai<(SELECT per_install FROM limits)

@@ -145,6 +145,8 @@ dialog { width: min(435px, 92vw); color: var(--text); padding: 24px }
 dialog::backdrop { background: rgb(0 0 0 / .7) }
 dialog .row { justify-content: end; margin-top: 22px }
 fieldset { padding: 0; border: 0; margin: 0 }
+.choice { display: flex; align-items: center; gap: 10px; cursor: pointer }
+.choice input { width: 18px; min-height: 18px; margin: 0; flex: none; accent-color: var(--mint); cursor: pointer }
 @media (max-width: 900px) {
   .split { grid-template-columns: 1fr }
   .panels section { padding: 16px 18px }
