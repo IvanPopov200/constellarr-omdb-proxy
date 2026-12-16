@@ -318,6 +318,29 @@ class CloudTest(unittest.TestCase):
                     self.assertEqual((array["minItems"], array["maxItems"]), (1, 1))
                     self.assertEqual(array["items"]["properties"]["mediaType"]["enum"], ["movie", "tv"])
 
+    def test_unlimited_total_still_enforces_daily_installation_limit(self):
+        ai = proxy.cloud.hosted_ai
+        rec = {"genres": ["Drama"], "mediaType": "tv", "count": 1}
+        limits = {"aiDaily": None, "aiPerInstall": 200}
+        self.assertEqual(api("POST", "admin/limits", dict(limits, aiPerInstall=None), ADMIN)[0], 400)
+        self.assertEqual(api("POST", "admin/limits", limits, ADMIN)[0], 200)
+        self.assertIsNone(self.stats()["limits"]["aiDaily"])
+        with patch.object(ai, "available", return_value=True), \
+                patch.object(ai, "generate", return_value=({}, 1)) as generate:
+            self.enroll()
+            self.assertEqual(api("POST", "recommendations", rec)[0], 200)
+            with proxy.cloud.transaction() as db:
+                db.execute("UPDATE ai_usage SET used=1000000")
+                db.execute("UPDATE activity SET ai=199")
+            self.assertEqual(api("POST", "recommendations", rec)[0], 200)
+            self.assertEqual(api("POST", "recommendations", rec)[0], 429)
+            self.enroll("b" * 64)
+            self.assertEqual(api("POST", "recommendations", rec, "b" * 64)[0], 200)
+            self.assertEqual(api("POST", "admin/limits", dict(limits, aiDaily=0), ADMIN)[0], 200)
+            self.assertEqual(api("POST", "recommendations", rec, "b" * 64)[0], 429)
+            self.assertEqual(generate.call_count, 3)
+            self.assertEqual(self.stats()["limits"]["aiUsed"], 1000002)
+
     def test_ai_quota_cannot_be_overspent_by_concurrent_failures(self):
         self.enroll()
         self.assertEqual(api("POST", "admin/limits", {"aiDaily": 2, "aiPerInstall": 10}, ADMIN)[0], 200)

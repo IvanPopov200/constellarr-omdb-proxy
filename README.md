@@ -21,7 +21,7 @@ on startup. Keep provider credentials and the admin token in runtime secrets.
 | `CLOUD_ADMIN_TOKEN` | Enables the admin API. Use a unique random token of 32–256 printable ASCII characters without spaces. |
 | `CLOUD_AI_URL` | Optional OpenAI-compatible API base ending in `/v1`. HTTPS is required except on loopback. |
 | `CLOUD_AI_MODEL`, `CLOUD_AI_KEY` | Model and optional provider credential. AI requires a URL and model. |
-| `CLOUD_AI_DAILY`, `CLOUD_AI_PER_INSTALL` | Initial daily provider call limits, default 1,000 globally and 20 per installation. The database retains subsequent dashboard changes. |
+| `CLOUD_AI_DAILY`, `CLOUD_AI_PER_INSTALL` | Initial daily provider call limits, default 1,000 globally and 20 per installation. Set `CLOUD_AI_DAILY=unlimited` to enforce only the per-installation limit. The database retains subsequent dashboard changes. |
 | `CLOUD_SIGNUPS_DAILY` | Global enrollment cap, default 10,000 per UTC day. |
 | `CLOUD_METADATA_DAILY` | Metadata calls per enrolled installation per UTC day, default 20,000. |
 | `CLOUD_LEGACY_METADATA` | Set to `0` to disable tokenless `/` and `/tmdb/3/…` after existing clients migrate. |
@@ -61,8 +61,11 @@ Open `/admin/` and enter the admin token. It stays in the page's memory.
 Review daily usage, service health, cache hits, AI tokens reported by the
 provider, app versions, platform counts, and failures grouped by version and
 code. Search by an installation ID to revoke its credential and remove its
-records. The daily AI limits can be changed without restarting. Zero stops
-new provider calls. Cached guidance remains available.
+records. Change AI limits without restarting under **Edit AI limits**.
+An unlimited global quota (`"aiDaily": null` in the admin API) keeps counting
+provider calls and enforcing the numeric per-installation limit. Set either
+limit to zero to pause new calls. Cached guidance remains available. Daily
+counts reset at midnight UTC.
 
 Activity counts unique enrolled installations with an accepted request each
 UTC day. New and active counts exclude deleted installations. Service totals

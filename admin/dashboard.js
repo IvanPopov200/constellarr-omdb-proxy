@@ -60,11 +60,14 @@ function meter(value, max, label) {
 }
 
 function quota(label, enabled, used, limit, detail) {
-  const heading = element('div', label, element('span', num(used) + ' / ' + num(limit)))
+  const usage = num(used) + (limit === null ? ' used · Unlimited' : ' / ' + num(limit))
+  const heading = element('div', label, element('span', usage))
   heading.className = 'row'
+  const note = element('small', enabled ? detail : 'Provider not configured')
+  if (limit === null) return element('div', heading, note)
   const bar = meter(used, limit, label)
   if (used >= limit) bar.className = 'full'
-  return element('div', heading, bar, element('small', enabled ? detail : 'Provider not configured'))
+  return element('div', heading, bar, note)
 }
 
 function overview() {
@@ -77,7 +80,7 @@ function overview() {
     ['AI requests', sum(daily, 'ai'), num(sum(stats.services, 'tokens')) + ' reported tokens'],
     ['API errors', errors, requests ? percent(errors, requests) + ' of requests' : 'No requests yet'],
   ])
-  const paused = !l.aiDaily || !l.aiPerInstall
+  const paused = l.aiDaily === 0 || l.aiPerInstall === 0
   $('quotas').replaceChildren(
     quota('OMDb', l.omdbEnabled, l.omdbUsed, l.omdbDaily, num(Math.max(0, l.omdbDaily - l.omdbUsed)) + ' upstream requests left'),
     quota('AI provider', l.aiEnabled, l.aiUsed, l.aiDaily, paused ? 'Requests paused' : num(l.aiPerInstall) + ' requests per installation'),
@@ -223,16 +226,22 @@ function navigate() {
   }
 }
 
+function updateDailyLimit() {
+  $('daily').parentElement.hidden = $('daily').disabled = $('unlimited').checked
+}
+
 function openDialog(id) {
   if (pending) return
   revokeId = id
   $('limits').hidden = $('limits').disabled = !!id
-  $('daily').value = stats.limits.aiDaily
+  $('unlimited').checked = stats.limits.aiDaily === null
+  $('daily').value = stats.limits.aiDaily ?? ''
+  updateDailyLimit()
   $('per-install').value = stats.limits.aiPerInstall
   $('modal-title').textContent = id ? 'Revoke installation access?' : 'Edit AI limits'
   $('explanation').textContent = id
     ? 'Revoke ' + id + ' and erase its installation records and reports. Anonymous service totals remain. This cannot be undone.'
-    : 'These limits apply immediately. Set either value to zero to pause upstream AI requests.'
+    : 'Changes apply immediately. Set a limit to zero to pause upstream AI requests.'
   $('save').textContent = id ? 'Revoke access' : 'Save limits'
   $('save').className = id ? 'danger' : 'primary'
   $('change-error').textContent = ''
@@ -277,7 +286,10 @@ async function load(range = days, query = search, change = false) {
   try {
     if (change) {
       if (revokeId) await request('revoke', { id: revokeId })
-      else await request('limits', { aiDaily: $('daily').valueAsNumber, aiPerInstall: $('per-install').valueAsNumber })
+      else await request('limits', {
+        aiDaily: $('unlimited').checked ? null : $('daily').valueAsNumber,
+        aiPerInstall: $('per-install').valueAsNumber,
+      })
       $('dialog').close()
       $('notice').textContent = revokeId ? 'Installation access revoked.' : 'AI limits saved.'
     }
@@ -329,6 +341,7 @@ $('search').onsubmit = event => {
   load(days, $('query').value.toLowerCase())
 }
 $('edit').onclick = () => openDialog()
+$('unlimited').onchange = updateDailyLimit
 $('change').onsubmit = event => {
   event.preventDefault()
   load(days, search, true)
