@@ -280,6 +280,7 @@ class CloudTest(unittest.TestCase):
                 args = conn.return_value.request.call_args.args
                 self.assertEqual(args[:2], ("POST", "/v1/chat/completions"))
                 self.assertNotIn(TOKEN, repr(args))
+                self.assertNotIn("chat_template_kwargs", json.loads(args[2]))
                 self.assertEqual(json.loads(json.loads(args[2])["messages"][1]["content"]), data)
                 self.assertEqual(api("POST", "recommendations", rec)[0], 429)
             self.assertEqual(api("POST", "diagnosis", {"code": "timeout"})[1]["advice"], "Check connectivity.")
@@ -288,6 +289,34 @@ class CloudTest(unittest.TestCase):
             self.assertEqual(stats["limits"]["aiUsed"], 2)
             self.assertEqual(sum(s["tokens"] for s in stats["services"]), 60)
             self.assertNotIn("Synthetic", json.dumps(stats))
+
+    def test_workers_ai_gemma_contract(self):
+        ai = proxy.cloud.hosted_ai
+        url = urlsplit("https://api.cloudflare.com/client/v4/accounts/example/ai/v1")
+        self.enroll()
+        with patch.object(ai, "URL", url), patch.object(ai, "MODEL", "@cf/google/gemma-4-26b-a4b-it"), \
+                patch.object(ai, "KEY", "provider-key"), patch.object(ai, "HTTPSConnection") as conn:
+            response = conn.return_value.getresponse.return_value
+            response.status = 200
+            for path, body, result in [
+                ("diagnosis", {"code": "no_articles"}, {"advice": "Check Usenet retention."}),
+                ("recommendations", {"genres": ["Drama"], "count": 1, "mediaType": "any"},
+                 {"candidates": [{"title": "Synthetic", "mediaType": "tv", "year": 2020, "artist": "", "reason": "Drama"}]}),
+            ]:
+                response.read.return_value = json.dumps({"choices": [{"message": {"content": json.dumps(result)}}]}).encode()
+                self.assertEqual(api("POST", path, body), (200, result))
+                _, target, payload, headers = conn.return_value.request.call_args.args
+                self.assertEqual(target, url.path + "/chat/completions")
+                self.assertEqual(headers["Authorization"], "Bearer provider-key")
+                params = json.loads(payload)
+                self.assertFalse(params["chat_template_kwargs"]["enable_thinking"])
+                self.assertEqual(json.loads(params["messages"][1]["content"]), body)
+                schema = params["response_format"]["json_schema"]["schema"]
+                self.assertEqual(schema["required"], list(result))
+                if path == "recommendations":
+                    array = schema["properties"]["candidates"]
+                    self.assertEqual((array["minItems"], array["maxItems"]), (1, 1))
+                    self.assertEqual(array["items"]["properties"]["mediaType"]["enum"], ["movie", "tv"])
 
     def test_ai_quota_cannot_be_overspent_by_concurrent_failures(self):
         self.enroll()
