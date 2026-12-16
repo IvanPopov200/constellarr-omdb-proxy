@@ -10,6 +10,8 @@ from http import HTTPStatus
 from http.client import HTTPException, HTTPSConnection
 from urllib.parse import parse_qs, urlencode
 
+import cloud
+
 OMDB_KEY = os.environ.get("OMDB_API_KEY")
 TMDB_KEY = os.environ.get("TMDB_API_KEY")
 LIMIT = int(os.environ.get("OMDB_DAILY_BUDGET", "900"))
@@ -30,7 +32,7 @@ APPENDS = {"videos", "credits", "images", "recommendations", "similar", "keyword
 TMDB_INTERVAL = 1 / 20  # TMDB allows about 50 requests per second per IP
 STALE = 30 * 24 * HOUR  # expired answers are kept this long as a fallback during upstream failures
 
-DB = os.environ.get("CACHE_DB", "/data/cache.sqlite")
+DB = cloud.DB
 lock = threading.Lock()
 inflight = {}
 pace_lock = threading.Lock()
@@ -40,6 +42,7 @@ with closing(sqlite3.connect(DB)) as db, db:
         CREATE TABLE IF NOT EXISTS cache (query TEXT PRIMARY KEY, expires INTEGER, body BLOB);
         CREATE TABLE IF NOT EXISTS quota (day INTEGER PRIMARY KEY, used INTEGER NOT NULL);
     """)
+    cloud.initialize(db)
     if "status" not in {row[1] for row in db.execute("PRAGMA table_info(cache)")}:
         db.execute("ALTER TABLE cache ADD COLUMN status TEXT NOT NULL DEFAULT '200 OK'")
 
@@ -82,13 +85,13 @@ def once(key, load):
     return future.result()
 
 
-def lookup(key, call, error):
+def lookup(env, key, call, error):
     def load():
         with lock, closing(sqlite3.connect(DB)) as db:
             hit = db.execute("SELECT status, body, expires FROM cache WHERE query=?", (key,)).fetchone()
         now = int(time.time())
         if hit and hit[2] > now:
-            return hit[:2]
+            return hit[0], hit[1], True
         try:
             status, body, ttl = call()
         except (OSError, ValueError, HTTPException):
@@ -98,10 +101,11 @@ def lookup(key, call, error):
                 db.execute("DELETE FROM cache WHERE expires<?", (now - STALE,))
                 db.execute("INSERT OR REPLACE INTO cache (query, expires, body, status) VALUES (?,?,?,?)",
                            (key, now + ttl, body, status))
-        elif hit and status in ("429 Too Many Requests", "502 Bad Gateway"):
-            return hit[:2]
-        return status, body
-    return once(key, load)
+        elif hit and hit[2] > now - STALE and status in ("429 Too Many Requests", "502 Bad Gateway"):
+            return hit[0], hit[1], True
+        return status, body, False
+    status, body, env["cache_hit"] = once(key, load)
+    return status, body
 
 
 def omdb(query):
@@ -157,7 +161,7 @@ def parse(raw):
     return {key: values[0].strip() for key, values in fields.items()}
 
 
-def handle_tmdb(path, raw):
+def handle_tmdb(env, path, raw):
     if not TMDB_KEY:
         return "503 Service Unavailable", tmdb_failure("TMDB is not configured on this server")
     path = path.rstrip("/")
@@ -174,12 +178,12 @@ def handle_tmdb(path, raw):
             or appends and (not appends <= APPENDS or not re.fullmatch(rf"(movie|tv)/{ID}", path))):
         return "400 Bad Request", tmdb_failure("Invalid query")
     query = urlencode(sorted(q.items()))
-    return lookup(f"/3/{path}?{query}", lambda: tmdb(path, query, ttl), tmdb_failure)
+    return lookup(env, f"/3/{path}?{query}", lambda: tmdb(path, query, ttl), tmdb_failure)
 
 
 def handle(env):
     if env["REQUEST_METHOD"] == "GET" and env["PATH_INFO"].startswith("/tmdb/3/"):
-        return handle_tmdb(env["PATH_INFO"][8:], env.get("QUERY_STRING", ""))
+        return handle_tmdb(env, env["PATH_INFO"][8:], env.get("QUERY_STRING", ""))
     if env["REQUEST_METHOD"] != "GET" or env["PATH_INFO"] != "/":
         return "404 Not Found", failure("Unknown endpoint")
     if not OMDB_KEY:
@@ -197,12 +201,18 @@ def handle(env):
     if not valid:
         return "400 Bad Request", failure("Invalid query")
     query = urlencode(sorted(q.items()))
-    return lookup(query, lambda: omdb(query), failure)
+    return lookup(env, query, lambda: omdb(query), failure)
 
 
 def application(env, start_response):
+    if env["PATH_INFO"].startswith(("/admin", "/v1/")):
+        providers = {"omdbDaily": LIMIT, "omdbEnabled": bool(OMDB_KEY), "tmdbEnabled": bool(TMDB_KEY)}
+        return cloud.application(env, start_response, handle, once, providers)
     try:
-        status, body = handle(env)
+        if cloud.LEGACY:
+            status, body = handle(env)
+        else:
+            status, body = "404 Not Found", failure("Unknown endpoint")
     except (OSError, ValueError, sqlite3.Error, HTTPException):
         status, body = "502 Bad Gateway", failure("Metadata service unavailable")
     start_response(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store")])
