@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Constellarr Cloud · Admin</title>
+  <link rel="stylesheet" href="/admin/dashboard.css">
+  <script defer src="/admin/dashboard.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" fill="currentColor">
+          <path d="m5 6 7-2 6 4M5 6l4 7 6 4 3-9m-3 9 5-2" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width=".9"/>
+          <circle cx="5" cy="6" r="1.4"/><circle cx="12" cy="4" r="1.1"/><circle cx="18" cy="8" r="1.6"/>
+          <circle cx="9" cy="13" r="1.2"/><circle cx="15" cy="17" r="1.4"/><circle cx="20" cy="15" r="1"/>
+        </svg>
+        Constellarr <span>Cloud</span>
+      </div>
+      <nav hidden>
+        <a href="#overview">Overview</a>
+        <a href="#reports">Diagnostics</a>
+        <a href="#installations">Installations</a>
+      </nav>
+      <button id="logout" class="quiet" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="login">
+      <form id="auth" method="post">
+        <h1>Admin sign in</h1>
+        <p>Manage hosted services and review installation activity.</p>
+        <label>Administrator token
+          <input type="password" id="token" autocomplete="off" required autofocus>
+        </label>
+        <button class="primary">Sign in</button>
+        <div id="login-error" role="alert"></div>
+        <small>Refreshing or closing this page signs you out.</small>
+        <noscript>Enable JavaScript to use the dashboard.</noscript>
+      </form>
+    </section>
+
+    <div id="console" hidden>
+      <div class="row heading">
+        <h1 tabindex="-1" id="title"></h1>
+        <div class="row actions">
+          <span id="updated" role="status"></span>
+          <button id="refresh" aria-label="Refresh data" title="Refresh data">
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" aria-hidden="true">
+              <path d="M17 3v5h-5m-9 9v-5h5m8.8-4a7 7 0 0 0-13.2-1M3.2 12a7 7 0 0 0 13.2 1"/>
+            </svg>
+          </button>
+          <div id="period" aria-label="Date range" role="group">
+            <button value="7" aria-pressed="true">7 days</button>
+            <button value="30" aria-pressed="false">30 days</button>
+          </div>
+        </div>
+      </div>
+      <div role="alert" id="error"></div>
+      <div role="status" id="notice"></div>
+      <div class="panels" id="overview">
+        <div class="stats" id="summary"></div>
+        <div class="split">
+          <section>
+            <div class="row">
+              <h2>Daily activity</h2>
+              <select id="metric" aria-label="Activity metric">
+                <option value="requests">API requests</option>
+                <option value="ai">AI requests</option>
+                <option value="errors">API errors</option>
+                <option value="active">Active installations</option>
+                <option value="new">New installations</option>
+                <option value="reports">Report batches</option>
+              </select>
+            </div>
+            <div id="readout"></div>
+            <div id="chart"></div>
+          </section>
+          <section>
+            <div class="row"><h2>Daily limits</h2><button id="edit">Edit AI limits</button></div>
+            <div id="quotas"></div>
+            <small>Limits reset at midnight UTC.</small>
+          </section>
+        </div>
+        <section>
+          <div class="row"><h2>Provider usage</h2><small id="model"></small></div>
+          <div id="providers"></div>
+        </section>
+      </div>
+      <div class="panels" id="reports" hidden>
+        <div class="stats" id="report-summary"></div>
+        <section>
+          <div class="row"><h2>Reported issues</h2><input id="filter" type="search" aria-label="Filter by code or version" placeholder="Filter by code or version"></div>
+          <p>Top 100 groups by affected installations. Only installations sharing diagnostics contribute reports.</p>
+          <div id="issues"></div>
+        </section>
+      </div>
+      <div class="panels" id="installations" hidden>
+        <div class="stats" id="enrollments"></div>
+        <div class="split even">
+          <section><h2>App versions</h2><p>Top 100 versions across enrolled installations.</p><div id="versions"></div></section>
+          <section><h2>Platforms</h2><p>Latest analytics snapshots from the last 30 days.</p><div id="platforms"></div></section>
+        </div>
+        <section>
+          <div class="row">
+            <h2>Recent installations</h2>
+            <form id="search" class="row">
+              <input id="query" type="search" aria-label="Installation ID" placeholder="Search by ID" maxlength="16" pattern="[0-9a-fA-F]*" title="Enter hexadecimal digits">
+              <button>Search</button>
+            </form>
+          </div>
+          <p id="results"></p>
+          <div id="recent"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="dialog" aria-labelledby="modal-title">
+    <form method="post" id="change">
+      <h2 id="modal-title"></h2>
+      <p id="explanation"></p>
+      <fieldset id="limits">
+        <label>Daily AI requests across all installations<input id="daily" type="number" min="0" max="1000000" required></label>
+        <label>Daily AI requests per installation<input id="per-install" type="number" min="0" max="1000000" required></label>
+      </fieldset>
+      <div id="change-error" role="alert"></div>
+      <div class="row"><button id="cancel" type="button" autofocus>Cancel</button><button id="save"></button></div>
+    </form>
+  </dialog>
+</body>
+</html>
